@@ -62,6 +62,7 @@
   .opt.sel { border-color: var(--accent); }
   .opt.sel .mark { background: var(--accent); border-color: var(--accent); }
   .opt.ok { border-color: var(--ok); background: rgba(46,204,113,.08); }
+  .opt.ok.missed { border-style: dashed; }
   .opt.ok .mark { background: var(--ok); border-color: var(--ok); color:#fff; }
   .opt.bad { border-color: var(--bad); background: rgba(255,92,92,.08); }
   .opt.bad .mark { background: var(--bad); border-color: var(--bad); color:#fff; }
@@ -316,7 +317,10 @@ function buildOptions(q, key) {
       el.className = 'opt';
       if (sel.includes(i)) el.classList.add('sel');
       if (checked) {
-        if (want.has(i)) el.classList.add('ok');
+        if (want.has(i)) {
+          el.classList.add('ok');
+          if (!sel.includes(i)) el.classList.add('missed');
+        }
         else if (sel.includes(i)) el.classList.add('bad');
         else el.classList.add('dim');
       }
@@ -343,7 +347,13 @@ function buildOptions(q, key) {
     } else if (isOrder(opt)) {
       fb.textContent = 'Неверно. Правильный порядок: ' + opt.c.map((itemIdx, i) => (i + 1) + ') ' + opt.o[itemIdx]).join(' · ');
     } else {
-      fb.textContent = 'Неверно. Правильные варианты подсвечены зелёным.';
+      const missed = opt.c.filter((i) => !sel.includes(i)).map((i) => opt.o[i]);
+      const extra = sel.filter((i) => !want.has(i)).map((i) => opt.o[i]);
+      let msg = 'Неверно.';
+      if (missed.length) msg += ' Не отмечено правильных: ' + missed.join('; ') + '.';
+      if (extra.length) msg += ' Лишнее: ' + extra.join('; ') + '.';
+      if (missed.length) msg += ' Зелёным с пунктиром — правильные варианты, которые вы не выбрали.';
+      fb.textContent = msg;
     }
     wrap.appendChild(fb);
   }
