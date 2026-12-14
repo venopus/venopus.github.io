@@ -46,7 +46,7 @@
            margin-bottom:10px; background:#141820; }
   .qitem.know { border-color:rgba(46,204,113,.55); background:rgba(46,204,113,.07); }
   .qitem.rep { border-color:rgba(255,92,92,.55); background:rgba(255,92,92,.07); }
-  .qnum { flex:0 0 26px; height:26px; border-radius:8px; display:grid; place-items:center;
+  .qnum { flex:0 0 auto; min-width:26px; height:26px; padding:0 5px; border-radius:8px; display:grid; place-items:center;
           background:#1e2430; border:1px solid var(--line); font-size:13px; color:var(--muted); margin-top:2px; }
   .qbody { flex:1; min-width:0; }
   .qtext { font-size:16px; }
@@ -107,6 +107,10 @@
   </div>
 
   <div id="viewTickets">
+    <label class="mode" id="onlyWrongWrap">
+      <input type="checkbox" id="onlyWrong">
+      <span>Только ошибки <b id="wrongCount">(0)</b></span>
+    </label>
     <div class="nums" id="nums"></div>
     <div class="card">
       <div class="meta">
@@ -115,14 +119,14 @@
       </div>
       <div class="bar"><i id="bar"></i></div>
       <div id="qlist"></div>
-      <div class="row">
+      <div class="row" id="ticketRow">
         <button class="btn primary" id="nextTicket">Следующий билет</button>
         <button class="btn" id="randTicket">Случайный билет</button>
         <button class="btn" id="clearTicket">Сбросить этот билет</button>
         <button class="btn" id="resetAll">Сбросить всё</button>
       </div>
     </div>
-    <label class="mode" style="margin-top:12px">
+    <label class="mode" id="hideMarkedWrap" style="margin-top:12px">
       <input type="checkbox" id="hideMarked">
       <span>Скрывать отмеченные</span>
     </label>
@@ -142,9 +146,11 @@ const KEY = 'elektro_bilety_v2';
 
 const $ = (id) => document.getElementById(id);
 const flat = [];
-TICKETS.forEach((t) => t.qs.forEach((q, i) => flat.push({ n: t.n, i: i + 1, q: q.q, r: q.r, key: t.n + '-' + (i + 1), opt: q.opt || null })));
+TICKETS.forEach((t) => t.qs.forEach((q, i) => flat.push({ n: t.n, i: i + 1, key: t.n + '-' + (i + 1), ...q })));
+const byKey = {};
+flat.forEach((x) => { byKey[x.key] = x; });
 
-function fresh() { return { ticket: 1, marks: {}, hideMarked: false, sel: {}, chk: {} }; }
+function fresh() { return { ticket: 1, marks: {}, hideMarked: false, sel: {}, chk: {}, onlyWrong: false, wrongQueue: [] }; }
 
 function load() {
   try {
@@ -157,6 +163,8 @@ function load() {
     s.hideMarked = !!s.hideMarked;
     s.sel = s.sel || {};
     s.chk = s.chk || {};
+    s.onlyWrong = !!s.onlyWrong;
+    s.wrongQueue = Array.isArray(s.wrongQueue) ? s.wrongQueue : [];
     return s;
   } catch (e) { return null; }
 }
@@ -378,29 +386,49 @@ function buildOptions(q, key) {
 }
 
 function render() {
-  const t = ticket(state.ticket);
-  renderNums();
-  const know = countKnow(t), rep = countRep(t), total = t.qs.length;
-  $('counter').textContent = 'Билет №' + t.n + ' · ' + total + ' вопр.';
-  $('stat').textContent = 'знаю ' + know + ' из ' + total + (rep ? ' · повторить: ' + rep : '');
-  $('bar').style.width = (know / total * 100) + '%';
+  const wrongCount = flat.filter((x) => state.marks[x.key] === 'r').length;
+  $('onlyWrong').checked = state.onlyWrong;
+  $('wrongCount').textContent = '(' + wrongCount + ')';
+  const wrongMode = state.onlyWrong;
+  $('nums').classList.toggle('hidden', wrongMode);
+  $('ticketRow').classList.toggle('hidden', wrongMode);
+  $('hideMarkedWrap').classList.toggle('hidden', wrongMode);
 
-  $('hideMarked').checked = state.hideMarked;
+  let entries;
+  let know = 0, rep = 0, total = 0;
+  if (wrongMode) {
+    entries = state.wrongQueue.map((k) => byKey[k]).filter(Boolean);
+    total = entries.length;
+    know = entries.filter((e) => state.marks[e.key] === 'k').length;
+    rep = total - know;
+    $('counter').textContent = 'Только ошибки · ' + total + ' вопр.';
+    $('stat').textContent = total ? ('исправлено ' + know + ' из ' + total) : '';
+    $('bar').style.width = (total ? know / total * 100 : 0) + '%';
+  } else {
+    const t = ticket(state.ticket);
+    renderNums();
+    entries = t.qs.map((q, i) => Object.assign({ n: t.n, i: i + 1, key: t.n + '-' + (i + 1) }, q));
+    if (state.hideMarked) entries = entries.filter((e) => !state.marks[e.key]);
+    total = t.qs.length;
+    know = countKnow(t); rep = countRep(t);
+    $('counter').textContent = 'Билет №' + t.n + ' · ' + total + ' вопр.';
+    $('stat').textContent = 'знаю ' + know + ' из ' + total + (rep ? ' · повторить: ' + rep : '');
+    $('bar').style.width = (know / total * 100) + '%';
+    $('hideMarked').checked = state.hideMarked;
+  }
 
   const list = $('qlist');
   list.innerHTML = '';
-  let shown = 0;
-  t.qs.forEach((q, i) => {
-    const key = t.n + '-' + (i + 1);
+  entries.forEach((e) => {
+    const q = e;
+    const key = e.key;
     const mark = state.marks[key];
-    if (state.hideMarked && mark) return;
-    shown++;
     const item = document.createElement('div');
     item.className = 'qitem' + (mark === 'k' ? ' know' : mark === 'r' ? ' rep' : '');
 
     const num = document.createElement('div');
     num.className = 'qnum';
-    num.textContent = i + 1;
+    num.textContent = wrongMode ? (e.n + '.' + e.i) : e.i;
 
     const body = document.createElement('div');
     body.className = 'qbody';
@@ -426,7 +454,8 @@ function render() {
     body.appendChild(qt);
     body.appendChild(qr);
 
-    if (q.note) {
+    // «Правильный ответ: …» показываем только после нажатия «Проверить»
+    if (q.note && (!q.note.startsWith('Правильный ответ') || state.chk[key])) {
       const qn = document.createElement('div');
       qn.className = 'qnote';
       qn.textContent = q.note;
@@ -455,14 +484,30 @@ function render() {
     item.appendChild(body);
     list.appendChild(item);
   });
-  if (state.hideMarked && shown === 0) {
+
+  if (wrongMode && entries.length === 0) {
     const done = document.createElement('div');
     done.className = 'meta';
-    done.textContent = know === total ? 'Весь билет отмечен как «Знаю». Сними галочку «Скрывать отмеченные», чтобы увидеть вопросы.' : 'Все вопросы билета отмечены.';
+    done.textContent = 'Ошибок нет — ответь на вопрос неверно или отметь его кнопкой «Повторить», и он появится здесь.';
+    list.appendChild(done);
+  }
+  if (!wrongMode && state.hideMarked && entries.length === 0) {
+    const t = ticket(state.ticket);
+    const done = document.createElement('div');
+    done.className = 'meta';
+    done.textContent = countKnow(t) === t.qs.length ? 'Весь билет отмечен как «Знаю». Сними галочку «Скрывать отмеченные», чтобы увидеть вопросы.' : 'Все вопросы билета отмечены.';
     list.appendChild(done);
   }
   save();
 }
+
+$('onlyWrong').onchange = (e) => {
+  state.onlyWrong = !!e.target.checked;
+  if (state.onlyWrong) state.wrongQueue = flat.filter((x) => state.marks[x.key] === 'r').map((x) => x.key);
+  save();
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 
 $('nextTicket').onclick = () => {
   const i = TICKETS.findIndex((t) => t.n === state.ticket);
