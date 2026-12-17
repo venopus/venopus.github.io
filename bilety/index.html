@@ -67,6 +67,10 @@
   .list-note { color: var(--muted); font-size:13px; font-style: italic; margin-bottom:6px; }
   .list-opt { color:var(--muted); font-size:14px; padding:2px 0; }
   .list-opt.c { color: var(--ok); }
+  .list-opt.w { color: var(--bad); }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; margin-left:8px; vertical-align:middle; border:1px solid var(--line); color:var(--muted); font-weight:500; }
+  .badge.ok { color:var(--ok); border-color:var(--ok); }
+  .badge.bad { color:var(--bad); border-color:var(--bad); }
   .foot { color: var(--muted); font-size: 13px; margin-top: 14px; line-height: 1.5; }
 </style>
 </head>
@@ -90,6 +94,7 @@
       <div class="fb" id="feedback"></div>
       <div class="qnote hidden" id="noteBox"></div>
       <div class="row">
+        <button class="btn" id="prevBtn">← Прошлый билет</button>
         <button class="btn primary" id="checkBtn">Проверить</button>
         <button class="btn" id="nextBtn" disabled>Далее</button>
         <button class="btn" id="resetBtn">Начать заново</button>
@@ -97,7 +102,10 @@
     </div>
     <div class="card hidden" id="resultCard">
       <div class="score" id="score"></div>
-      <div class="row"><button class="btn primary" id="restartBtn">Заново</button></div>
+      <div class="row">
+        <button class="btn primary" id="restartBtn">Заново</button>
+        <button class="btn" id="toAllBtn">Все вопросы и ответы</button>
+      </div>
     </div>
   </div>
 
@@ -329,9 +337,19 @@ function render() {
     note.textContent = '';
     note.classList.add('hidden');
   }
+  $('prevBtn').disabled = state.pos === 0;
   $('checkBtn').disabled = checked;
   $('nextBtn').disabled = !checked;
   $('nextBtn').textContent = state.pos === total - 1 ? 'Результат' : 'Далее';
+}
+
+function prev() {
+  if (state.pos > 0) {
+    state.pos--;
+    save();
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function check() {
@@ -385,6 +403,17 @@ function renderAll(filter) {
     const qt = document.createElement('div');
     qt.className = 'list-q';
     qt.textContent = (i + 1) + '. ' + q.q;
+    if (state.chk[q.key]) {
+      const b = document.createElement('span');
+      b.className = 'badge ' + (state.right[q.key] ? 'ok' : 'bad');
+      b.textContent = state.right[q.key] ? '✓ решён верно' : '✗ решён неверно';
+      qt.appendChild(b);
+    } else {
+      const b = document.createElement('span');
+      b.className = 'badge';
+      b.textContent = 'не отвечен';
+      qt.appendChild(b);
+    }
     item.appendChild(qt);
     const qr = document.createElement('div');
     qr.className = 'list-ref';
@@ -404,14 +433,29 @@ function renderAll(filter) {
       item.appendChild(nn);
     }
     if (opt) {
+      const checked = !!state.chk[q.key];
+      const sel = state.sel[q.key] || [];
       opt.o.forEach((o, j) => {
         const d = document.createElement('div');
         const isC = opt.c.includes(j);
-        d.className = 'list-opt' + (isC ? ' c' : '');
-        const pos = isOrder(opt) ? ' (' + (opt.c.indexOf(j) + 1) + '-й шаг)' : '';
-        d.textContent = (isC ? '✓ ' : '· ') + o + pos;
+        const isSel = checked && sel.includes(j);
+        if (isOrder(opt)) {
+          d.className = 'list-opt' + (isC ? ' c' : '');
+          d.textContent = (isC ? '✓ ' : '· ') + (opt.c.indexOf(j) + 1) + '-й шаг: ' + o;
+        } else {
+          const miss = isC && checked && !isSel;
+          const wrongPick = checked && isSel && !isC;
+          d.className = 'list-opt' + (isC ? ' c' : (wrongPick ? ' w' : ''));
+          d.textContent = (isC ? (miss ? '✓ (не выбран) ' : '✓ ') : (wrongPick ? '✗ (ваш выбор) ' : '· ')) + o;
+        }
         item.appendChild(d);
       });
+      if (isOrder(opt) && checked && !state.right[q.key]) {
+        const d = document.createElement('div');
+        d.className = 'list-opt w';
+        d.textContent = 'Ваш порядок: ' + sel.map((idx) => opt.o[idx]).join(' → ');
+        item.appendChild(d);
+      }
     }
     box.appendChild(item);
   });
@@ -423,10 +467,12 @@ function renderAll(filter) {
   }
 }
 
+$('prevBtn').onclick = prev;
 $('checkBtn').onclick = check;
 $('nextBtn').onclick = next;
 $('resetBtn').onclick = reset;
 $('restartBtn').onclick = reset;
+$('toAllBtn').onclick = () => $('tabAll').onclick();
 $('tabTest').onclick = () => {
   $('tabTest').classList.add('on');
   $('tabAll').classList.remove('on');
